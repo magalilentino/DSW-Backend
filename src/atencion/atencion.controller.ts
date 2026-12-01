@@ -1,7 +1,9 @@
 import { Request, Response } from "express";
 import { orm } from "../shared/orm.js";
+import { handleControllerError } from "../shared/errorHandler.js";
 import { Atencion } from "./atencion.entity.js";
 import { Persona } from "../persona/persona.entity.js";
+import { resolverIdPersonaObjetivo } from "../persona/ownership.js";
 import { Bloque } from "../bloque/bloque.entity.js";
 import { generarBloques } from "../bloque/bloque.controller.js";
 import { AtSer } from "../atencion-servicio/atSer.entity.js";
@@ -9,99 +11,152 @@ import { Servicio } from "../servicio/servicio.entity.js";
 import { DateTime } from "luxon";
 import { sendDiscountMail, sendVisitPreparationMail } from "../mailer.js";
 import { Descuento } from "../descuento/descuento.entity.js";
+import { calcularDescuentosDesbloqueados } from "../descuento/validarDescuento.js";
 import { validarUsuarioLogueado } from './validarTurnosHoy.js';
+import { obtenerBloquesEnRango, validarBloquesDisponibles } from "./validarDisponibilidad.js";
 
 const em = orm.em;
+
+class ReservaHttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
 
 export async function crearAtencion(req: Request, res: Response) {
   try {
     const { clienteId, peluqueroId, fecha, horaInicio, duracion, servicios, aplicarDescuento } = req.body;
 
-    const cliente = await em.findOneOrFail(Persona, { idPersona: clienteId });
-    const peluquero = await em.findOneOrFail(Persona, { idPersona: peluqueroId });
-
-    const horaInicioDate = new Date(`${fecha}T${horaInicio}:00`);
-    const horaFinDate = new Date(horaInicioDate.getTime() + Number(duracion) * 60000);
-
-    // --- LÓGICA DE DESCUENTO ---
-    let porcentajeDescuento: number | null = null;
-    if (aplicarDescuento === true) {
-      const desbloqueados = await obtenerDescuentos(cliente, true);
-      if (desbloqueados.length > 0) {
-        porcentajeDescuento = Math.max(...desbloqueados);
-      }
+    const objetivo = resolverIdPersonaObjetivo(req.user, clienteId);
+    if (!objetivo.ok) {
+      return res.status(objetivo.status).json({ message: objetivo.message });
     }
 
-    const atencion = em.create(Atencion, {
-      cliente,
-      peluquero,
-      fecha: new Date(`${fecha}T00:00:00`),
-      horaInicio: horaInicioDate,
-      horaFin: horaFinDate,
-      estado: "pendiente",
-      descripcion: "",
-      porcentajeDescuento
-    });
+    const duracionNum = Number(duracion);
+    const horaInicioDate = new Date(`${fecha}T${horaInicio}:00`);
+    const horaFinDate = new Date(horaInicioDate.getTime() + duracionNum * 60000);
+    if (
+      !fecha ||
+      !horaInicio ||
+      !Number.isFinite(duracionNum) ||
+      duracionNum <= 0 ||
+      Number.isNaN(horaInicioDate.getTime())
+    ) {
+      return res.status(400).json({ message: "Fecha, hora de inicio o duración inválida." });
+    }
 
-    await em.persistAndFlush(atencion);
+    const horaInicioStr = horaInicioDate.toTimeString().slice(0, 5);
+    const horaFinStr = horaFinDate.toTimeString().slice(0, 5);
+    const bloquesDia = generarBloques(fecha);
+    const bloquesEsperados = obtenerBloquesEnRango(bloquesDia, horaInicioStr, horaFinStr);
+    if (bloquesEsperados.length === 0) {
+      return res.status(400).json({ message: "El horario solicitado no corresponde a bloques válidos." });
+    }
 
-    // --- LÓGICA DE SERVICIOS ---
-    if (Array.isArray(servicios)) {
-      let requierePreparacion = false;
-      for (const codServicio of servicios) {
-        const servicio = await em.findOneOrFail(Servicio, { codServicio });
-        const atSer = new AtSer();
-        atSer.atencion = atencion;
-        atSer.servicio = servicio;
-        atencion.atencionServicios.add(atSer);
-        if (servicio.requiereTono) {
-          requierePreparacion = true
+    const fechaDia = new Date(`${fecha}T00:00:00`);
+    let emailPreparacion: string | null = null;
+
+    const atencionId = await em.transactional(async (txEm) => {
+      const cliente = await txEm.findOneOrFail(Persona, { idPersona: objetivo.idPersona });
+      const peluquero = await txEm.findOneOrFail(Persona, { idPersona: peluqueroId });
+
+      // --- LÓGICA DE BLOQUES (GENERACIÓN Y VERIFICACIÓN DE DISPONIBILIDAD) ---
+      const existentesDia = await txEm.find(Bloque, {
+        fecha: fechaDia,
+        peluquero: { idPersona: peluqueroId },
+      });
+      const horasExistentes = new Set(existentesDia.map((b) => b.horaInicio));
+      for (const b of bloquesDia) {
+        if (!horasExistentes.has(b.hora_inicio)) {
+          const bloque = txEm.create(Bloque, {
+            fecha: fechaDia,
+            horaInicio: b.hora_inicio,
+            horaFin: b.hora_fin,
+            peluquero,
+            estado: "libre",
+            atencion: null,
+          });
+          txEm.persist(bloque);
         }
       }
-      await em.persistAndFlush(atencion);
-      if (requierePreparacion) {
-        await sendVisitPreparationMail(cliente.email);
-      }
-    }
+      await txEm.flush();
 
-    // --- LÓGICA DE BLOQUES (GENERACIÓN Y OCUPACIÓN) ---
-    const bloquesDia = generarBloques(fecha);
-    for (const b of bloquesDia) {
-      const existe = await em.findOne(Bloque, {
-        fecha: new Date(`${fecha}T00:00:00`),
+      const bloquesOcupar = await txEm.find(Bloque, {
+        fecha: fechaDia,
         peluquero: { idPersona: peluqueroId },
-        horaInicio: b.hora_inicio
+        horaInicio: { $gte: horaInicioStr },
+        horaFin: { $lte: horaFinStr },
       });
-      if (!existe) {
-        const bloque = em.create(Bloque, {
-          fecha: new Date(`${fecha}T00:00:00`),
-          horaInicio: b.hora_inicio,
-          horaFin: b.hora_fin,
-          peluquero,
-          estado: "libre",
-          atencion: null
-        });
-        em.persist(bloque);
+
+      const validacion = validarBloquesDisponibles(bloquesEsperados, bloquesOcupar);
+      if (!validacion.valido) {
+        throw new ReservaHttpError(validacion.status, validacion.message);
       }
+
+      // --- LÓGICA DE DESCUENTO ---
+      let porcentajeDescuento: number | null = null;
+      if (aplicarDescuento === true) {
+        const desbloqueados = await obtenerDescuentos(cliente, true);
+        if (desbloqueados.length > 0) {
+          porcentajeDescuento = Math.max(...desbloqueados);
+        }
+      }
+
+      const atencion = txEm.create(Atencion, {
+        cliente,
+        peluquero,
+        fecha: fechaDia,
+        horaInicio: horaInicioDate,
+        horaFin: horaFinDate,
+        estado: "pendiente",
+        descripcion: "",
+        porcentajeDescuento,
+      });
+
+      await txEm.persistAndFlush(atencion);
+
+      // --- LÓGICA DE SERVICIOS ---
+      if (Array.isArray(servicios)) {
+        let requierePreparacion = false;
+        for (const codServicio of servicios) {
+          const servicio = await txEm.findOneOrFail(Servicio, { codServicio });
+          const atSer = new AtSer();
+          atSer.atencion = atencion;
+          atSer.servicio = servicio;
+          atencion.atencionServicios.add(atSer);
+          if (servicio.requiereTono) {
+            requierePreparacion = true;
+          }
+        }
+        await txEm.persistAndFlush(atencion);
+        if (requierePreparacion) {
+          emailPreparacion = cliente.email;
+        }
+      }
+
+      // Actualización condicional atómica para evitar condiciones de carrera
+      const idsBloques = bloquesOcupar.map((b) => b.id);
+      const actualizados = await txEm.nativeUpdate(
+        Bloque,
+        { id: { $in: idsBloques }, estado: "libre" },
+        { estado: "ocupado", atencion }
+      );
+      if (actualizados !== bloquesEsperados.length) {
+        throw new ReservaHttpError(409, "El horario seleccionado acaba de ser ocupado.");
+      }
+
+      return atencion.idAtencion!;
+    });
+
+    if (emailPreparacion) {
+      await sendVisitPreparationMail(emailPreparacion);
     }
-    await em.flush();
-
-    const bloquesOcupar = await em.find(Bloque, {
-      fecha: new Date(`${fecha}T00:00:00`),
-      peluquero: { idPersona: peluqueroId },
-      horaInicio: { $gte: horaInicioDate.toTimeString().slice(0, 5) },
-      horaFin: { $lte: horaFinDate.toTimeString().slice(0, 5) }
-    });
-
-    bloquesOcupar.forEach(b => {
-      b.estado = "ocupado";
-      b.atencion = atencion;
-    });
-    await em.flush();
 
     const atencionConServicios = await em.findOneOrFail(
       Atencion,
-      { idAtencion: atencion.idAtencion },
+      { idAtencion: atencionId },
       { populate: ["cliente", "peluquero", "atencionServicios", "atencionServicios.servicio"] }
     );
 
@@ -110,6 +165,9 @@ export async function crearAtencion(req: Request, res: Response) {
       atencion: atencionConServicios
     });
   } catch (err) {
+    if (err instanceof ReservaHttpError) {
+      return res.status(err.status).json({ message: err.message });
+    }
     console.error(err);
     return res.status(500).json({ error: "Error al crear atención" });
   }
@@ -130,7 +188,7 @@ export async function atencionesPendientes(req: Request, res: Response) {
 
     res.status(200).json({ message: "Se encontraron todas las atenciones pendientes", data: atenciones });
   } catch (error: any) {
-    res.status(500).json({ message: error.message });
+    return handleControllerError(res, error);
   }
 }
 
@@ -156,13 +214,7 @@ export async function cancelarAtencion(req: Request, res: Response) {
     });
 
   } catch (error: any) {
-
-    console.error("Error al cancelar atención:", error);
-
-    if (error.name === 'NotFoundError') {
-      return res.status(404).json({ message: `Atención con ID ${req.params.idAtencion} no encontrada.` });
-    }
-    return res.status(500).json({ message: "Error interno del servidor al cancelar la atención.", error: error.message });
+    return handleControllerError(res, error);
   }
 }
 
@@ -211,24 +263,39 @@ async function obtenerDescuentos(cliente:Persona, validarPendientes: boolean = f
   const totalAtenciones = await em.count(Atencion, { cliente, estado: "finalizado" });
   const descuentos = await em.find(Descuento, { estado: true });
 
-  const desbloqueados: number[] = [];
+  return calcularDescuentosDesbloqueados(totalAtenciones, descuentos);
+}
 
-  for (const d of descuentos) {
-    if (totalAtenciones % d.cantAtencionNecesaria == 0) {
-      desbloqueados.push(d.porcentaje);
-    }
-  }
-
-  return desbloqueados;
+function mapAtencionesCliente(atenciones: Atencion[]) {
+  return atenciones.map(a => ({
+    idAtencion: a.idAtencion,
+    fecha: a.fecha,
+    horaInicio: a.horaInicio,
+    horaFin: a.horaFin,
+    estado: a.estado,
+    porcentajeDescuento: a.porcentajeDescuento ?? null,
+    peluquero: {
+      idPersona: a.peluquero.idPersona,
+      nombre: a.peluquero.nombre,
+      apellido: a.peluquero.apellido,
+    },
+    atencionServicios: a.atencionServicios.getItems().map(as => ({
+      idAtSer: as.idAtSer,
+      servicio: as.servicio
+    }))
+  }));
 }
 
 export async function getHistoricoByCliente(req: Request, res: Response) {
   try {
-    const idPersona = Number(req.params.idPersona);
+    const objetivo = resolverIdPersonaObjetivo(req.user, req.params.idPersona);
+    if (!objetivo.ok) {
+      return res.status(objetivo.status).json({ message: objetivo.message });
+    }
 
     const atenciones = await em.find(
       Atencion,
-      { cliente: { idPersona }, estado: { $in: ["finalizado", "cancelado"] } },
+      { cliente: { idPersona: objetivo.idPersona }, estado: { $in: ["finalizado", "cancelado"] } },
       {
         populate: [
           "peluquero",
@@ -239,21 +306,7 @@ export async function getHistoricoByCliente(req: Request, res: Response) {
       }
     );
 
-    const result = atenciones.map(a => ({
-      idAtencion: a.idAtencion,
-      fecha: a.fecha,
-      horaInicio: a.horaInicio,
-      horaFin: a.horaFin,
-      estado: a.estado,
-      porcentajeDescuento: a.porcentajeDescuento ?? null,
-      peluquero: a.peluquero,
-      atencionServicios: a.atencionServicios.getItems().map(as => ({
-        idAtSer: as.idAtSer,
-        servicio: as.servicio
-      }))
-    }));
-
-    res.json(result);
+    res.json(mapAtencionesCliente(atenciones));
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Error al obtener el histórico de atenciones" });
@@ -263,11 +316,14 @@ export async function getHistoricoByCliente(req: Request, res: Response) {
 
 export async function getPendientesByCliente(req: Request, res: Response) {
   try {
-    const idPersona = Number(req.params.idPersona);
+    const objetivo = resolverIdPersonaObjetivo(req.user, req.params.idPersona);
+    if (!objetivo.ok) {
+      return res.status(objetivo.status).json({ message: objetivo.message });
+    }
 
     const atenciones = await em.find(
       Atencion,
-      { cliente: { idPersona }, estado: "pendiente" },
+      { cliente: { idPersona: objetivo.idPersona }, estado: "pendiente" },
       {
         populate: [
           "peluquero",
@@ -277,21 +333,7 @@ export async function getPendientesByCliente(req: Request, res: Response) {
       }
     );
 
-    const result = atenciones.map(a => ({
-      idAtencion: a.idAtencion,
-      fecha: a.fecha,
-      horaInicio: a.horaInicio,
-      horaFin: a.horaFin,
-      estado: a.estado,
-      porcentajeDescuento: a.porcentajeDescuento ?? null,
-      peluquero: a.peluquero,
-      atencionServicios: a.atencionServicios.getItems().map(as => ({
-        idAtSer: as.idAtSer,
-        servicio: as.servicio
-      }))
-    }));
-
-    res.json(result);
+    res.json(mapAtencionesCliente(atenciones));
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Error al obtener las atenciones pendientes" });
@@ -320,8 +362,7 @@ export async function atencionesPendientesHoy(req: Request, res: Response) {
     );
     res.status(200).json({ count: atenciones.length });
   } catch (err: any) {
-    console.error(err);
-    res.status(500).json({ message: err.message || "Error al obtener atenciones pendientes de hoy" });
+    return handleControllerError(res, err);
   }
 }
 
@@ -347,8 +388,7 @@ export async function atencionesCompletadasHoy(req: Request, res: Response) {
 
     res.status(200).json({ count: atenciones.length });
   } catch (err: any) {
-    console.error("Error al obtener atenciones completadas de hoy:", err);
-    res.status(500).json({ message: err.message || "Error al obtener atenciones completadas de hoy" });
+    return handleControllerError(res, err);
   }
 }
 
@@ -387,8 +427,7 @@ export async function gananciasHoy(req: Request, res: Response) {
 
     res.status(200).json({ total });
   } catch (err: any) {
-    console.error("Error al calcular ganancias del día:", err);
-    res.status(500).json({ message: err.message || "Error al calcular ganancias del día" });
+    return handleControllerError(res, err);
   }
 }
 
@@ -457,13 +496,16 @@ export async function turnosHoy(req: Request, res: Response) {
 
 export async function verificarDescuentoCliente(req: Request, res: Response) {
   try {
-    const idPersona = Number(req.params.idPersona);
+    const objetivo = resolverIdPersonaObjetivo(req.user, req.params.idPersona);
+    if (!objetivo.ok) {
+      return res.status(objetivo.status).json({ message: objetivo.message });
+    }
     const servicios = req.body.servicios; 
     if (!Array.isArray(servicios)) {
       return res.status(400).json({ message: "Servicios requeridos" });
     }
 
-    const cliente = await em.findOneOrFail(Persona, { idPersona });
+    const cliente = await em.findOneOrFail(Persona, { idPersona: objetivo.idPersona });
 
     const desbloqueados: number[] = await obtenerDescuentos(cliente, true);
 
@@ -505,7 +547,6 @@ export async function verificarDescuentoCliente(req: Request, res: Response) {
     // });
 
   } catch (error: any) {
-    console.error("Error en verificarDescuentoCliente:", error);
-    return res.status(500).json({ message: error.message });
+    return handleControllerError(res, error);
   }
 }

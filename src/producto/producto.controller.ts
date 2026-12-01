@@ -1,8 +1,9 @@
 import { Request, Response, NextFunction } from 'express'
 import { Producto } from './producto.entity.js'
 import { orm } from '../shared/orm.js'
+import { handleControllerError } from '../shared/errorHandler.js'
 import { ProdUt } from '../producto-utilizado/prodUt.entity.js'
-import { Formula } from '@mikro-orm/core'
+import { Formula } from '../formula/formula.entity.js'
 
 const em = orm.em
 
@@ -34,7 +35,7 @@ async function findAll(req: Request, res: Response) {
     )
     res.status(200).json({ message: 'found all producto', data: productos })
   } catch (error: any) {
-    res.status(500).json({ message: error.message })
+    return handleControllerError(res, error);
   }
 }
 
@@ -47,27 +48,7 @@ async function findAllActivos(req: Request, res: Response) {
     )
     res.status(200).json({ message: 'found all producto', data: productos })
   } catch (error: any) {
-    res.status(500).json({ message: error.message })
-  }
-}
-
-async function productosDeServicio(req: Request, res: Response) {
-  try {
-    const servicio = req.servicio;
-
-    const productos = await em.find(
-      Producto,
-      {
-       // servicios: servicio,
-      },
-      {
-        populate: ['categoria', 'productosMarcas']
-      }
-    );
-
-    res.status(200).json({ message: "productos del servicio seleccionado", data: productos });
-  } catch (error: any) {
-    res.status(500).json({ message: "no se encontraron productos para el servicio seleccionado" });
+    return handleControllerError(res, error);
   }
 }
 
@@ -81,7 +62,7 @@ async function findOne(req: Request, res: Response) {
     )
     res.status(200).json({ message: 'found producto', data: producto })
   } catch (error: any) {
-    res.status(500).json({ message: error.message })
+    return handleControllerError(res, error);
   }
 }
 
@@ -91,7 +72,7 @@ async function add(req: Request, res: Response) {
     await em.flush()
     res.status(201).json({ message: 'producto created', data: producto })
   } catch (error: any) {
-    res.status(500).json({ message: error.message })
+    return handleControllerError(res, error);
   }
 }
 
@@ -105,7 +86,7 @@ async function update(req: Request, res: Response) {
       .status(200)
       .json({ message: 'producto updated', data: productoToUpdate })
   } catch (error: any) {
-    res.status(500).json({ message: error.message })
+    return handleControllerError(res, error);
   }
 }
 
@@ -133,8 +114,7 @@ async function remove(req: Request, res: Response) {
     await em.flush();
     return res.status(200).json({ message: `Producto ${idProducto} eliminado correctamente` });
   }catch (error: any) {
-    console.error("Error al eliminar producto:", error);
-    res.status(500).json({ message: error.message })
+    return handleControllerError(res, error);
   }
 }
 
@@ -162,9 +142,8 @@ export async function listarProductos(req: Request, res: Response) {
     );
 
     res.json(productos);
-  } catch (error:any) {
-    console.error("Error en listarProductos:", error);
-    res.status(500).json({ message: error.message });
+  } catch (error: any) {
+    return handleControllerError(res, error);
   }
 };
 
@@ -179,8 +158,8 @@ export const detalleProducto = async (req: Request, res: Response) => {
     }
 
     res.json(producto);
-  } catch (error:any) {
-    res.status(500).json({ message: error.message });
+  } catch (error: any) {
+    return handleControllerError(res, error);
   }
 };
-export { sanitizeProductoInput, findAll, findOne, add, update, remove, productosDeServicio }
+export { sanitizeProductoInput, findAll, findOne, add, update, remove }

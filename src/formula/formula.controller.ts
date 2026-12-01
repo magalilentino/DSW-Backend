@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction} from 'express'
 import { Formula } from './formula.entity.js'
 import { orm } from '../shared/orm.js'
+import { handleControllerError } from '../shared/errorHandler.js'
 import { Tono } from '../tono/tono.entity.js'
 
 const em = orm.em
@@ -31,7 +32,7 @@ async function findAll(req: Request, res: Response) {
     const formulas = await em.find(Formula,{},{ populate: ['tono', 'prodMar'] })
     res.status(200).json({ message: 'found all formulas', data: formulas })
   } catch (error: any) {
-    res.status(500).json({ message: error.message })
+    return handleControllerError(res, error)
   }
 }
 
@@ -41,7 +42,7 @@ async function findOne(req: Request, res: Response) {
     const formula = await em.findOneOrFail(Formula,{ idFormula },{ populate: ['tono', 'prodMar'] })
     res.status(200).json({ message: 'found formula', data: formula })
   } catch (error: any) {
-    res.status(500).json({ message: error.message })
+    return handleControllerError(res, error)
   }
 }
 
@@ -51,7 +52,7 @@ async function add(req: Request, res: Response) {
     await em.flush()
     res.status(201).json({ message: 'formula created', data: formula })
   } catch (error: any) {
-    res.status(500).json({ message: error.message })
+    return handleControllerError(res, error)
   }
 }
 
@@ -65,7 +66,7 @@ async function update(req: Request, res: Response) {
       .status(200)
       .json({ message: 'formula updated', data: formulaToUpdate })
   } catch (error: any) {
-    res.status(500).json({ message: error.message })
+    return handleControllerError(res, error)
   }
 }
 
@@ -83,7 +84,7 @@ async function remove(req: Request, res: Response) {
     
     res.status(200).send({ message: 'formula eliminada' })
   } catch (error: any) {
-    res.status(500).json({ message: error.message })
+    return handleControllerError(res, error)
   }
 }
 
@@ -94,7 +95,7 @@ async function formulasPorTono(req: Request, res: Response) {
         const formulas = await em.find(Formula, {tono}, {populate: ['tono', 'prodMar.producto', 'prodMar.marca']});
         res.status(200).json({ message: "found all marcas del producto", data: formulas });
       } catch (error: any) {
-        res.status(500).json({ message: error.message });
+        return handleControllerError(res, error);
       }
 }
 

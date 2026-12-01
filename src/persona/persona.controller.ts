@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import { orm } from '../shared/orm.js';
 import { Persona } from './persona.entity.js';
+import { resolverIdPersonaObjetivo } from './ownership.js';
 import bcrypt from 'bcrypt';
 import jwt from "jsonwebtoken";
 
@@ -42,7 +43,7 @@ export async function login(req: Request, res: Response) {
     if (!email || !clave) {
       return res.status(400).json({ message: 'Faltan datos' });
     } 
-    const persona = await em.findOne(Persona, { email });
+    const persona = await em.findOne(Persona, { email, activo: true });
     if (!persona || !(await bcrypt.compare(clave, persona.clave))) { 
       return res.status(401).json({ message: 'Credenciales inválidas' });
     }
@@ -100,10 +101,21 @@ export async function register(req: Request, res: Response) {
 
 export async function getPersonaById(req: Request, res: Response) {
   try {
-    const id = Number(req.params.id);
-    const persona = await em.findOne(Persona, { idPersona: id });
+    const objetivo = resolverIdPersonaObjetivo(req.user, req.params.id);
+    if (!objetivo.ok) {
+      return res.status(objetivo.status).json({ message: objetivo.message });
+    }
+    const persona = await em.findOne(Persona, { idPersona: objetivo.idPersona, activo: true });
     if (!persona) return res.status(404).json({ message: "Persona no encontrada" });
-    res.status(200).json(persona);
+    res.status(200).json({
+      idPersona: persona.idPersona,
+      nombre: persona.nombre,
+      apellido: persona.apellido,
+      dni: persona.dni,
+      telefono: persona.telefono,
+      email: persona.email,
+      type: persona.type,
+    });
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Error al obtener la persona" });

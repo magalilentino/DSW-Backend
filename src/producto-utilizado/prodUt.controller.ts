@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import { ProdUt } from './prodUt.entity.js'
 import { orm } from '../shared/orm.js'
+import { handleControllerError } from '../shared/errorHandler.js'
 import { AtSer } from '../atencion-servicio/atSer.entity.js'; 
 import { Tono } from '../tono/tono.entity.js';
 import { ProdMar } from '../productos-marcas/prodMar.entity.js';
@@ -34,7 +35,7 @@ export async function add(req: Request, res: Response) {
     await em.flush()
     res.status(201).json({ message: 'producto agregado', data: productoUt })
   } catch (error: any) {
-    res.status(500).json({ message: error.message })
+    return handleControllerError(res, error);
   }
 }
 
@@ -98,7 +99,6 @@ export async function registrarProdsUt( req: Request, res: Response) {
         });
 
     } catch (error: any) {
-        console.error("Error al registrar datos del servicio:", error);
-        return res.status(500).json({ message: "Error interno del servidor al guardar productos.", error: error.message });
+        return handleControllerError(res, error);
     }
 }

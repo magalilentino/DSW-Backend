@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import { Descuento } from './descuento.entity.js'
 import { orm } from '../shared/orm.js'
+import { validarCantAtencionNecesaria } from './validarDescuento.js'
 
 const em = orm.em
 
@@ -40,6 +41,11 @@ async function findOne(req: Request, res: Response) {
 
 async function add(req: Request, res: Response) {
   try {
+    const validacion = validarCantAtencionNecesaria(req.body.sanitizedInput.cantAtencionNecesaria)
+    if (!validacion.valido) {
+      return res.status(400).json({ message: validacion.message })
+    }
+    req.body.sanitizedInput.cantAtencionNecesaria = validacion.valor
     const descuento = em.create(Descuento, req.body.sanitizedInput)
     await em.flush()
     res.status(201).json({ message: 'Descuento creado correctamente', data: descuento })
@@ -50,6 +56,13 @@ async function add(req: Request, res: Response) {
 
 async function update(req: Request, res: Response) {
   try {
+    if (req.body.sanitizedInput.cantAtencionNecesaria !== undefined) {
+      const validacion = validarCantAtencionNecesaria(req.body.sanitizedInput.cantAtencionNecesaria)
+      if (!validacion.valido) {
+        return res.status(400).json({ message: validacion.message })
+      }
+      req.body.sanitizedInput.cantAtencionNecesaria = validacion.valor
+    }
     const idDescuento = Number.parseInt(req.params.idDescuento as string)
     const descuentoToUpdate = await em.findOneOrFail(Descuento, { idDescuento })
     

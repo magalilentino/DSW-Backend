@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express'
 import { Tono } from './tono.entity.js'
 import { orm } from '../shared/orm.js'
+import { handleControllerError } from '../shared/errorHandler.js'
 import { ProdMar } from '../productos-marcas/prodMar.entity.js'
 import { Formula } from '../formula/formula.entity.js'
 
@@ -46,22 +47,6 @@ async function findAllActivos(req: Request, res: Response) {
     res.status(200).json({ message: 'Se encontraron todos los tonos activos', data: tono })
   } catch (error: any) {
     res.status(500).json({ message: 'Error al encontrar los tonos activos' })
-  }
-}
-
-async function tonosDeServicio(req: Request, res: Response) {
-  try {
-    const servicio = req.servicio;
-
-    const tonos = await em.find(
-      Tono,
-      {
-       // servicios: servicio,
-      },{populate: ['formulas']}
-    );
-    res.status(200).json({ message: "tonos del servicio seleccionado", data: tonos });
-  } catch (error: any) {
-    res.status(500).json({ message: "no se encontraron tonos para el servicio seleccionado" });
   }
 }
 
@@ -130,7 +115,7 @@ async function update(req: Request, res: Response) {
       .status(200)
       .json({ message: 'tono actualizado correctamente', data: turnoToUpdate })
   } catch (error: any) {
-    res.status(500).json({ message: error.message })
+    return handleControllerError(res, error);
   }
 }
 
@@ -159,4 +144,4 @@ async function remove(req: Request, res: Response) {
 
 
 
-export { sanitizeTonoInput, findAll, findOne, add, update, remove, tonosDeServicio, findAllActivos }
+export { sanitizeTonoInput, findAll, findOne, add, update, remove, findAllActivos }

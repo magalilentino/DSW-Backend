@@ -35,6 +35,9 @@ export class Persona {
   @Enum(() => ["peluquero", "cliente"])
   type!: "peluquero" | "cliente";
 
+  @Property({ default: true })
+  activo?: boolean = true;
+
   @OneToMany(() => Atencion, atencion => atencion.cliente, { cascade: [Cascade.ALL] })
   atencionesCli = new Collection<Atencion>(this);
 

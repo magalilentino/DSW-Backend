@@ -5,11 +5,13 @@ import {
   Rel,
   PrimaryKey,
   Enum,
+  Unique,
 } from "@mikro-orm/core";
 import { Atencion } from "../atencion/atencion.entity.js";
 import { Persona } from "../persona/persona.entity.js";
 
 @Entity()
+@Unique({ properties: ["peluquero", "fecha", "horaInicio"] })
 export class Bloque {
   @PrimaryKey()
   id!: number;

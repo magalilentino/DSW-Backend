@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express'
 import { orm } from '../../shared/orm.js'
+import { handleControllerError } from '../../shared/errorHandler.js'
 import { Persona } from '../persona.entity.js'
 import bcrypt from 'bcrypt';
 
@@ -38,20 +39,23 @@ function soloPropioPerfil(req: Request, res: Response, next: NextFunction) {
 
 async function findAll(req: Request, res: Response) {
   try {
-    const clientes = await em.find(Persona,{type: 'cliente'})
+    const clientes = await em.find(Persona, { type: 'cliente', activo: true })
     res.status(200).json({ message: 'found all clientes', data: clientes })
   } catch (error: any) {
-    res.status(500).json({ message: error.message })
+    return handleControllerError(res, error)
   }
 }
 
 async function findOne(req: Request, res: Response) {
   try {
     const idPersona = Number.parseInt(req.params.idPersona as string)
-    const cliente = await em.findOneOrFail(Persona,{ idPersona, type: 'cliente' })
+    const cliente = await em.findOne(Persona, { idPersona, type: 'cliente', activo: true })
+    if (!cliente) {
+      return res.status(404).json({ message: 'cliente not found' })
+    }
     res.status(200).json({ message: 'found cliente', data: cliente })
   } catch (error: any) {
-    res.status(500).json({ message: error.message })
+    return handleControllerError(res, error)
   }
 }
 
@@ -64,14 +68,17 @@ async function add(req: Request, res: Response) {
     await em.flush()
     res.status(201).json({ message: 'cliente created', data: cliente })
   } catch (error: any) {
-    res.status(500).json({ message: error.message })
+    return handleControllerError(res, error)
   }
 }
 
 async function update(req: Request, res: Response) {
   try {
     const idPersona = Number.parseInt(req.params.idPersona as string)
-    const clienteToUpdate = await em.findOneOrFail(Persona, { idPersona, type: 'cliente' })
+    const clienteToUpdate = await em.findOne(Persona, { idPersona, type: 'cliente', activo: true })
+    if (!clienteToUpdate) {
+      return res.status(404).json({ message: 'cliente not found' })
+    }
     if (req.body.sanitizedInput.clave) {
       req.body.sanitizedInput.clave = await bcrypt.hash(req.body.sanitizedInput.clave, 10);
     }
@@ -81,18 +88,22 @@ async function update(req: Request, res: Response) {
       .status(200)
       .json({ message: 'cliente updated', data: clienteToUpdate })
   } catch (error: any) {
-    res.status(500).json({ message: error.message })
+    return handleControllerError(res, error)
   }
 }
 
 async function remove(req: Request, res: Response) {
   try {
     const idPersona = Number.parseInt(req.params.idPersona as string)
-    const cliente = await em.findOneOrFail(Persona,{ idPersona})  
-    await em.removeAndFlush(cliente)
+    const cliente = await em.findOne(Persona, { idPersona, type: 'cliente', activo: true })
+    if (!cliente) {
+      return res.status(404).json({ message: 'cliente not found' })
+    }
+    cliente.activo = false
+    await em.flush()
     res.status(200).send({ message: 'cliente deleted' })
   } catch (error: any) {
-    res.status(500).json({ message: error.message })
+    return handleControllerError(res, error)
   }
 }
 

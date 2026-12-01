@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { sanitizeProductoInput, findAll, findOne, add, update, remove, listarProductos,detalleProducto, productosDeServicio } from './producto.controller.js'
+import { sanitizeProductoInput, findAll, findOne, add, update, remove, listarProductos,detalleProducto } from './producto.controller.js'
 import { verificarRol, verificarToken } from '../persona/persona.controller.js';
 
 export const ProductoRouter = Router()
@@ -11,4 +11,3 @@ ProductoRouter.post('/', sanitizeProductoInput, verificarToken, verificarRol(["p
 ProductoRouter.put('/:idProducto', sanitizeProductoInput, verificarToken, verificarRol(["peluquero"]), update)
 ProductoRouter.delete('/:idProducto', verificarToken, verificarRol(["peluquero"]), remove)
 ProductoRouter.get('/detalle/:idProducto', detalleProducto);
-ProductoRouter.get('/productosPorServicio/:codServicio', productosDeServicio);

@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { Servicio } from "./servicio.entity.js";
 import { orm } from "../shared/orm.js";
+import { handleControllerError } from "../shared/errorHandler.js";
 import { validarCrearServicio, validarNombreDuplicado } from './validarServicio.js';
 
 const em = orm.em;
@@ -48,10 +49,7 @@ export async function add(req: Request, res: Response) {
       .status(201)
       .json({ message: `Servicio ${servicio.nombreServicio} creado con éxito` });
   } catch (error: any) {
-    res.status(500).json({
-      message: "Error interno del servidor al intentar crear el servicio.",
-      details: error.message,
-    });
+    return handleControllerError(res, error);
   }
 }
 
@@ -93,7 +91,7 @@ export async function update(req: Request, res: Response) {
       .status(200)
       .json({ message: "Servicio actualizado con exito", data: servicioToUpdate });
   } catch (error: any) {
-    res.status(500).json({ message: error.message });
+    return handleControllerError(res, error);
   }
 }
 
@@ -131,6 +129,6 @@ export const listarServiciosPorPrecio = async (req: Request, res: Response) => {
     );
     res.json(servicios);
   } catch (error: any) {
-    res.status(500).json({ message: error.message });
+    return handleControllerError(res, error);
   }
 };

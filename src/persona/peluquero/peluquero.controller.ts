@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express'
 import { orm } from '../../shared/orm.js'
+import { handleControllerError } from '../../shared/errorHandler.js'
 import { Persona } from '../persona.entity.js'
 import bcrypt from 'bcrypt';
 
@@ -29,22 +30,41 @@ export function sanitizePeluqueroInput(
   next()
 }
 
+function toPublicPeluquero(p: Pick<Persona, 'idPersona' | 'nombre' | 'apellido'>) {
+  return {
+    idPersona: p.idPersona,
+    nombre: p.nombre,
+    apellido: p.apellido,
+  };
+}
+
 export async function findAllPeluquero(req: Request, res: Response) {
   try {
-    const peluqueros = await em.find(Persona, { type: 'peluquero' });
-    res.status(200).json(peluqueros); // <-- solo el array
+    const peluqueros = await em.find(
+      Persona,
+      { type: 'peluquero', activo: true },
+      { fields: ['idPersona', 'nombre', 'apellido'] }
+    );
+    res.status(200).json(peluqueros.map(toPublicPeluquero));
   } catch (error: any) {
-    res.status(500).json({ message: error.message });
+    return handleControllerError(res, error);
   }
 }
 
 export async function findOnePeluquero(req: Request, res: Response) {
   try {
-    const idPersona = Number.parseInt(req.params.idPersona as string)
-    const peluquero = await em.findOneOrFail(Persona,{ idPersona, type: 'peluquero'})
-    res.status(200).json({ message: 'found peluquero', data: peluquero })
+    const idPersona = Number.parseInt(req.params.idPersona as string);
+    const peluquero = await em.findOne(
+      Persona,
+      { idPersona, type: 'peluquero', activo: true },
+      { fields: ['idPersona', 'nombre', 'apellido'] }
+    );
+    if (!peluquero) {
+      return res.status(404).json({ message: 'Peluquero no encontrado' });
+    }
+    res.status(200).json({ message: 'found peluquero', data: toPublicPeluquero(peluquero) });
   } catch (error: any) {
-    res.status(500).json({ message: error.message })
+    return handleControllerError(res, error);
   }
 }
 
@@ -57,7 +77,7 @@ export async function add(req: Request, res: Response) {
     await em.persistAndFlush(peluquero)
     res.status(201).json({ message: 'peluquero created', data: peluquero })
   } catch (error: any) {
-    res.status(500).json({ message: error.message })
+    return handleControllerError(res, error)
   }
 }
 
@@ -74,7 +94,7 @@ export async function update(req: Request, res: Response) {
       .status(200)
       .json({ message: 'peluquero updated', data: peluqueroToUpdate })
   } catch (error: any) {
-    res.status(500).json({ message: error.message })
+    return handleControllerError(res, error)
   }
 }
 
@@ -85,7 +105,7 @@ export async function remove(req: Request, res: Response) {
     await em.removeAndFlush(peluquero)
     res.status(200).send({ message: 'peluquero deleted' })
   } catch (error: any) {
-    res.status(500).json({ message: error.message })
+    return handleControllerError(res, error)
   }
 }
 

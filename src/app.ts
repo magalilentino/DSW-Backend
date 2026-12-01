@@ -6,6 +6,8 @@ import swaggerUi from 'swagger-ui-express'
 import 'reflect-metadata'
 import 'dotenv/config';
 import { orm, syncSchema } from './shared/orm.js'
+import { errorMiddleware } from './shared/errorHandler.js'
+import { getAllowedOrigins } from './shared/corsConfig.js'
 import { RequestContext } from '@mikro-orm/core'
 import { AtencionRouter } from './atencion/atencion.routes.js'
 import { BloqueRouter } from './bloque/bloque.routes.js'
@@ -24,9 +26,16 @@ import { DescuentoRouter } from './descuento/descuento.routes.js';
 
 const app = express();
 
+const allowedOrigins = getAllowedOrigins(process.env.CORS_ORIGIN, process.env.NODE_ENV);
+
 app.use(cors({
-    origin: 'http://localhost:5173', 
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'], 
+    origin: (origin, callback) => {
+        if (!origin || allowedOrigins.includes(origin)) {
+            return callback(null, true);
+        }
+        return callback(Object.assign(new Error('Origen no permitido por CORS'), { status: 403 }));
+    },
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization'],
 }));
 app.use(express.json());
@@ -55,6 +64,8 @@ app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(openapiSpec))
 app.use((_, res) => {
   res.status(404).send({ message: 'Resource not found' })
 })
+
+app.use(errorMiddleware)
 
 // app.listen(3000, () => {
 //   console.log('Server corriendo en http://localhost:3000');
