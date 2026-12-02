@@ -14,6 +14,7 @@ import { Descuento } from "../descuento/descuento.entity.js";
 import { calcularDescuentosDesbloqueados } from "../descuento/validarDescuento.js";
 import { validarUsuarioLogueado } from './validarTurnosHoy.js';
 import { obtenerBloquesEnRango, validarBloquesDisponibles } from "./validarDisponibilidad.js";
+import { cancelarAtencionYLiberarBloques } from "./cancelacion.js";
 
 const em = orm.em;
 
@@ -204,9 +205,12 @@ export async function cancelarAtencion(req: Request, res: Response) {
 
     const atencion = await em.findOneOrFail(Atencion, { idAtencion });
 
-    atencion.estado = "cancelado";
+    if (atencion.estado !== "pendiente") {
+      return res.status(409).json({ message: "Solo se pueden cancelar atenciones pendientes." });
+    }
 
-    await em.persistAndFlush(atencion);
+    await cancelarAtencionYLiberarBloques(em, atencion);
+    await em.flush();
 
     return res.status(200).json({
       message: `Atención ${idAtencion} cancelada exitosamente.`,

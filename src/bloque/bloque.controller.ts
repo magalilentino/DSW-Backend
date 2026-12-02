@@ -4,6 +4,7 @@ import { orm } from "../shared/orm.js";
 import { Bloque } from "./bloque.entity.js";
 import { DateTime } from "luxon";
 import { Persona } from "../persona/persona.entity.js";
+import { cancelarAtencionYLiberarBloques } from "../atencion/cancelacion.js";
 
 const em = orm.em;
 
@@ -156,10 +157,14 @@ export async function guardarBloqueo(req: Request, res: Response) {
       });
     }
 
-    const existentes = await em.find(Bloque, {
-      fecha: fechaDB,
-      peluquero: { idPersona: Number(peluqueroId) },
-    });
+    const existentes = await em.find(
+      Bloque,
+      {
+        fecha: fechaDB,
+        peluquero: { idPersona: Number(peluqueroId) },
+      },
+      { populate: ["atencion"] },
+    );
 
     // VALIDAR OCUPADOS
     const conflictos = existentes.filter(
@@ -178,6 +183,15 @@ export async function guardarBloqueo(req: Request, res: Response) {
     const peluquero = await em.findOneOrFail(Persona, {
       idPersona: peluqueroId,
     });
+
+    // FORZAR: se cancelan los turnos que caen en los horarios elegidos. Eso libera
+    // todos sus bloques, y el recorrido de abajo pasa los elegidos de libre a bloqueado.
+    const atencionesACancelar = new Set(
+      conflictos.flatMap((b) => (b.atencion ? [b.atencion] : [])),
+    );
+    for (const atencion of atencionesACancelar) {
+      await cancelarAtencionYLiberarBloques(em, atencion);
+    }
 
     for (const hora of horariosAProcesar) {
 
@@ -225,6 +239,7 @@ export async function guardarBloqueo(req: Request, res: Response) {
 
     return res.json({
       message: "Agenda actualizada correctamente",
+      atencionesCanceladas: atencionesACancelar.size,
     });
 
   } catch (err) {

@@ -754,7 +754,10 @@ paths:
       tags: [Atenciones]
       summary: Cancelar una atención
       security: [{ bearerAuth: [] }]
-      description: 'Rol requerido: **peluquero**'
+      description: |
+        Rol requerido: **peluquero**.
+        Marca la atención como `cancelado` y libera sus horarios en la agenda, que vuelven a
+        quedar disponibles para reservar. Solo se pueden cancelar atenciones pendientes.
       parameters:
         - $ref: '#/components/parameters/idAtencion'
       responses:
@@ -771,6 +774,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
         '500': { $ref: '#/components/responses/ServerError' }
 
   /atencion/finalizar/{idAtencion}:
@@ -921,6 +925,8 @@ paths:
         Para cada horario: si está `libre` pasa a `bloqueado`, y si está `bloqueado` vuelve a `libre`.
         Si alguno de los horarios tiene un turno (`ocupado`) y no se envía `forzar: true`,
         responde 409 con los horarios en conflicto para pedir confirmación.
+        Con `forzar: true` se cancelan esos turnos (se liberan todos sus horarios) y los
+        horarios elegidos quedan `bloqueado`.
       requestBody:
         required: true
         content:
@@ -934,7 +940,15 @@ paths:
                 horarios: { type: array, items: { type: string }, example: ['09:00', '09:45'] }
                 forzar: { type: boolean, example: false }
       responses:
-        '200': { description: Agenda actualizada, content: { application/json: { schema: { $ref: '#/components/schemas/Mensaje' } } } }
+        '200':
+          description: Agenda actualizada
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string, example: Agenda actualizada correctamente }
+                  atencionesCanceladas: { type: integer, example: 0, description: 'Turnos cancelados al forzar el bloqueo' }
         '400': { description: Sin horarios seleccionados, content: { application/json: { schema: { type: object, properties: { error: { type: string } } } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }

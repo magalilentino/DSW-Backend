@@ -61,6 +61,8 @@ pnpm install
    | `DB_NAME` | Nombre de la base | `peluqueria` |
    | `MAIL_USER` | Cuenta de Gmail que envía los mails | `peluqueria@gmail.com` |
    | `MAIL_PASS` | Contraseña de aplicación de esa cuenta | `abcd efgh ijkl mnop` |
+   | `PORT` | (Opcional) Puerto del servidor. Por defecto `3000`. Las plataformas de hosting lo asignan solas. | `3000` |
+   | `CORS_ORIGIN` | (Opcional) URL del frontend autorizada a llamar a la API. Varias, separadas por coma. Por defecto `http://localhost:5173`, salvo en producción, donde es obligatoria. | `https://mi-front.vercel.app` |
 
    Sin `MAIL_USER` y `MAIL_PASS`, la app funciona, pero fallan las operaciones que envían mails
    (sacar un turno con un servicio de coloración y finalizar una atención que desbloquea un voucher).
