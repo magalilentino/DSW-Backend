@@ -7,6 +7,7 @@
   "scripts": {
     "build": "tsc -p ./tsconfig.json",
     "start": "tsc-watch --noClear -p ./tsconfig.json --onSuccess \"node ./dist/server.js\"",
+    "start:prod": "node ./dist/server.js",
     "test": "tsx --test src/tests/validarProdUt.test.ts src/tests/turnosHoy.test.ts src/tests/validarServicio.test.ts src/tests/sanatizeMarca.test.ts src/tests/descuento.test.ts src/tests/ownership.test.ts src/tests/disponibilidad.test.ts src/tests/errorHandler.test.ts src/tests/corsConfig.test.ts",
     "test:integration": "node --test dist/tests/marca.integration.test.js"
   },
