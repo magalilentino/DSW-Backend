@@ -9,6 +9,40 @@ comunica con esta API por HTTP.
 **Documentación del trabajo práctico:** [docs/README.md](docs/README.md) (propuesta,
 documentación de la API, evidencia de tests y demo en video).
 
+## Aplicación desplegada
+
+| | URL |
+|---|---|
+| Sitio (frontend) | https://peluqueria-llcm.vercel.app |
+| API | https://peluqeria-backend.onrender.com/api |
+| Documentación de la API (Swagger) | https://peluqeria-backend.onrender.com/api/docs |
+
+Usuarios de prueba:
+
+| Rol | Email | Contraseña |
+|---|---|---|
+| Peluquero | `peluquero@peluqueria.com` | `peluquero123` |
+| Cliente | `cliente@peluqueria.com` | `cliente123` |
+
+También se puede registrar un cliente nuevo desde el sitio.
+
+> El backend usa el plan gratuito de Render, que suspende el servicio después de unos 15 minutos sin
+> uso. El primer pedido después de eso puede tardar alrededor de un minuto en responder; los
+> siguientes son inmediatos.
+
+### Cómo está desplegado
+
+| Parte | Servicio | Detalle |
+|---|---|---|
+| Frontend | Vercel | Carpeta `frontPeluqueria/` del repo del frontend, variable `VITE_API_URL` con la URL de la API |
+| Backend | Render (Web Service, plan Free) | Build: `NODE_ENV=development pnpm install && pnpm build` · Start: `pnpm start:prod` |
+| Base de datos | Aiven (MySQL 8) | Conexión con SSL (`DB_SSL=true` y el certificado CA en `DB_SSL_CA`) |
+
+En Render se configuran las mismas variables de la sección [Configuración](#configuración), con
+`NODE_ENV=production`, `CORS_ORIGIN` con la URL del frontend y los datos de conexión de Aiven. Las
+tablas se crean al iniciar el backend y los datos de prueba se cargaron con
+[`datos-prueba.sql`](datos-prueba.sql).
+
 ## Tecnologías
 
 | | |
@@ -59,10 +93,13 @@ pnpm install
    | `DB_HOST` | Host de MySQL | `localhost` |
    | `DB_PORT` | Puerto de MySQL | `3306` |
    | `DB_NAME` | Nombre de la base | `peluqueria` |
+   | `DB_SSL` | (Opcional) `true` para conectarse con SSL, necesario en bases en la nube como Aiven. En local, `false`. | `false` |
+   | `DB_SSL_CA` | (Opcional) Contenido del certificado CA (`.pem`) que da el proveedor de la base, para verificar el servidor. | `-----BEGIN CERTIFICATE-----...` |
    | `MAIL_USER` | Cuenta de Gmail que envía los mails | `peluqueria@gmail.com` |
    | `MAIL_PASS` | Contraseña de aplicación de esa cuenta | `abcd efgh ijkl mnop` |
    | `PORT` | (Opcional) Puerto del servidor. Por defecto `3000`. Las plataformas de hosting lo asignan solas. | `3000` |
    | `CORS_ORIGIN` | (Opcional) URL del frontend autorizada a llamar a la API. Varias, separadas por coma. Por defecto `http://localhost:5173`, salvo en producción, donde es obligatoria. | `https://mi-front.vercel.app` |
+   | `NODE_ENV` | (Opcional) `production` en el servidor desplegado: desactiva el log de cada consulta SQL. | `development` |
 
    Sin `MAIL_USER` y `MAIL_PASS`, la app funciona, pero fallan las operaciones que envían mails
    (sacar un turno con un servicio de coloración y finalizar una atención que desbloquea un voucher).
